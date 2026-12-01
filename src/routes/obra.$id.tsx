@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import DOMPurify from "dompurify";
 import { toast } from "sonner";
 import {
@@ -13,18 +13,27 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { AccionesObra, BotonSeguir } from "@/components/acciones-sociales";
 import { CompartirModal } from "@/components/compartir";
+import { IconoTipo } from "@/components/icono-tipo";
+import { conAnclas, type Seccion } from "@/lib/capitulos";
 import {
   FUENTES,
+  SOCIAL_VACIO,
   eliminar,
   esAutor,
+  estadoAutor,
+  estadoSocial,
   extracto,
   fuenteCss,
   guardar,
+  miPerfil,
   obtener,
   palabras,
   minutos,
-  type Escrito,
+  type EstadoAutor,
+  type EstadoSocial,
+  type Obra,
 } from "@/lib/store";
 
 export const Route = createFileRoute("/obra/$id")({
@@ -74,7 +83,7 @@ function Obra() {
   const { id } = Route.useParams();
   const inicial = Route.useLoaderData();
   const nav = useNavigate();
-  const [docCli, setDocCli] = useState<Escrito | null | undefined>(undefined);
+  const [docCli, setDocCli] = useState<Obra | null | undefined>(undefined);
   const [p, setP] = useState<Pref>(DEF);
   const [ajustes, setAjustes] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -85,11 +94,14 @@ function Obra() {
   const [prog, setProg] = useState(0);
   const [compartir, setCompartir] = useState(false);
   const [soyAutor, setSoyAutor] = useState(false);
+  const [social, setSocial] = useState<EstadoSocial>(SOCIAL_VACIO);
+  const [socialAutor, setSocialAutor] = useState<EstadoAutor | null>(null);
+  const [miId, setMiId] = useState<string | null>(null);
 
   // El SSR trae la obra publicada; si no la trae (borrador propio o borrada),
   // se vuelve a pedir desde el navegador con la sesión del usuario.
   const cargando = !inicial.doc && docCli === undefined;
-  const doc: Escrito | null = docCli && docCli.id === id ? docCli : inicial.doc;
+  const doc: Obra | null = docCli && docCli.id === id ? docCli : inicial.doc;
 
   useEffect(() => {
     if (!doc) {
@@ -100,6 +112,46 @@ function Obra() {
     esAutor(doc)
       .then((ok) => vivo && setSoyAutor(ok))
       .catch(() => vivo && setSoyAutor(false));
+    return () => {
+      vivo = false;
+    };
+  }, [doc]);
+
+  useEffect(() => {
+    let vivo = true;
+    miPerfil()
+      .then((p) => {
+        if (vivo) setMiId(p?.id ?? null);
+      })
+      .catch(() => {
+        if (vivo) setMiId(null);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!doc) return;
+    let vivo = true;
+    estadoSocial([doc.id])
+      .then((m) => {
+        if (vivo) setSocial(m[doc.id] ?? SOCIAL_VACIO);
+      })
+      .catch(() => {
+        if (vivo) setSocial(SOCIAL_VACIO);
+      });
+    if (doc.user_id) {
+      estadoAutor(doc.user_id)
+        .then((a) => {
+          if (vivo) setSocialAutor(a);
+        })
+        .catch(() => {
+          if (vivo) setSocialAutor(null);
+        });
+    } else {
+      setSocialAutor(null);
+    }
     return () => {
       vivo = false;
     };
@@ -164,6 +216,15 @@ function Obra() {
     };
   }, []);
 
+  // El índice y las anclas se recalculan solo cuando cambia el texto, no en
+  // cada evento de scroll de la barra de progreso.
+  const lectura = useMemo(() => {
+    const html = doc?.contenido ?? "";
+    return doc?.tipo.estructura === "capitulos"
+      ? conAnclas(html)
+      : { html, secciones: [] as Seccion[] };
+  }, [doc?.contenido, doc?.tipo.estructura]);
+
   if (cargando) return <p className="p-10 text-center text-muted-foreground">Cargando…</p>;
   if (!doc)
     return (
@@ -178,6 +239,9 @@ function Obra() {
   const fam = fuenteCss(p.fuente ?? doc.fuente);
   const n = palabras(doc.contenido);
   const tema = p.tema === "sepia" ? "tema-sepia" : p.tema === "noche" ? "tema-noche" : "";
+  const esCapitulos = doc.tipo.estructura === "capitulos";
+  const esVerso = doc.tipo.modo === "verso";
+  const { html: contenido, secciones: indice } = lectura;
 
   return (
     <div className={`${tema} min-h-screen bg-paper text-ink transition-colors`}>
@@ -329,14 +393,16 @@ function Obra() {
               </button>
             ))}
           </div>
-          <label className="mt-4 flex items-center justify-between font-semibold">
-            Letra capital
-            <input
-              type="checkbox"
-              checked={p.capitular}
-              onChange={(e) => upd({ capitular: e.target.checked })}
-            />
-          </label>
+          {!esVerso && (
+            <label className="mt-4 flex items-center justify-between font-semibold">
+              Letra capital
+              <input
+                type="checkbox"
+                checked={p.capitular}
+                onChange={(e) => upd({ capitular: e.target.checked })}
+              />
+            </label>
+          )}
         </div>
       )}
 
@@ -345,6 +411,10 @@ function Obra() {
         {doc.subtitulo && (
           <p className="mt-3 text-xl italic text-muted-foreground">{doc.subtitulo}</p>
         )}
+        <p className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 font-sans text-xs text-muted-foreground">
+          <IconoTipo nombre={doc.tipo.icono} className="h-3.5 w-3.5" />
+          {doc.tipo.nombre}
+        </p>
         <p className="mt-6 font-sans text-sm text-muted-foreground">
           {doc.autor &&
             (doc.user_id ? (
@@ -377,11 +447,55 @@ function Obra() {
             ))}
           </div>
         )}
+        {doc.estado === "publicado" && (
+          <div className="mt-5 flex flex-wrap items-center gap-2 font-sans">
+            <AccionesObra obraId={doc.id} estado={social} onCambio={setSocial} />
+            {doc.user_id && doc.user_id !== miId && socialAutor && (
+              <BotonSeguir autorId={doc.user_id} estado={socialAutor} onCambio={setSocialAutor} />
+            )}
+          </div>
+        )}
+        {esCapitulos && indice.length > 0 && (
+          <nav
+            id="indice-obra"
+            aria-label="Índice de capítulos"
+            className="mt-8 scroll-mt-24 rounded-3xl bg-secondary/60 p-5 font-sans text-sm"
+          >
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Índice
+            </p>
+            <ol className="max-h-80 space-y-1 overflow-auto pr-1">
+              {indice.map((s) => (
+                <li key={s.id} style={{ paddingLeft: (s.nivel - 1) * 16 }}>
+                  <a
+                    href={`#${s.id}`}
+                    className="block truncate rounded-lg px-2 py-1 text-ink underline-offset-4 transition hover:bg-card hover:underline"
+                    title={s.titulo}
+                  >
+                    {s.titulo}
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        )}
         <div
-          className={`prosa mt-10 ${p.capitular ? "capitular" : ""}`}
+          className={`prosa mt-10 ${esVerso ? "verso" : ""} ${
+            p.capitular && !esVerso ? "capitular" : ""
+          }`}
           style={{ fontSize: p.tam, lineHeight: p.linea }}
-          dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(doc.contenido) }}
+          dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(contenido, { ADD_ATTR: ["id"] }) }}
         />
+        {esCapitulos && indice.length > 0 && (
+          <p className="mt-10 text-center font-sans text-sm">
+            <a
+              href="#indice-obra"
+              className="text-muted-foreground underline-offset-4 hover:text-ink hover:underline"
+            >
+              Volver al índice
+            </a>
+          </p>
+        )}
         <p className="mt-16 text-center text-muted-foreground">⁂</p>
       </article>
 

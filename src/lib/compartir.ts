@@ -407,7 +407,51 @@ export function textoCompartir(doc: Escrito, url: string): string {
   return `“${doc.titulo.trim() || "Sin título"}”${autor}\n${url}`;
 }
 
+/** Título y autor sin enlace, para redes que ya reciben la URL por separado. */
+export function textoCortoCompartir(doc: Escrito): string {
+  const autor = doc.autor.trim() ? ` — ${doc.autor.trim()}` : "";
+  return `“${doc.titulo.trim() || "Sin título"}”${autor}`;
+}
+
+export type EnlacesCompartir = {
+  whatsapp: string;
+  telegram: string;
+  x: string;
+  email: string;
+};
+
+/** Enlaces directos a las redes más usadas. Comparten texto y enlace, sin imagen. */
+export function enlacesCompartir(doc: Escrito, url: string): EnlacesCompartir {
+  const texto = textoCompartir(doc, url);
+  const corto = textoCortoCompartir(doc);
+  const titulo = doc.titulo.trim() || "Sin título";
+  return {
+    whatsapp: `https://wa.me/?text=${encodeURIComponent(texto)}`,
+    telegram: `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(corto)}`,
+    x: `https://twitter.com/intent/tweet?text=${encodeURIComponent(corto)}&url=${encodeURIComponent(url)}`,
+    email: `mailto:?subject=${encodeURIComponent(titulo)}&body=${encodeURIComponent(texto)}`,
+  };
+}
+
 export type ResultadoCompartir = "compartido" | "cancelado" | "sin-soporte";
+
+/** Comparte el enlace con el menú nativo del sistema. No requiere generar ni
+ *  descargar ninguna imagen. */
+export async function compartirEnlace(doc: Escrito, url: string): Promise<ResultadoCompartir> {
+  if (typeof navigator === "undefined" || typeof navigator.share !== "function") {
+    return "sin-soporte";
+  }
+  try {
+    await navigator.share({
+      title: doc.titulo.trim() || "Escrito",
+      text: textoCompartir(doc, url),
+    });
+    return "compartido";
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") return "cancelado";
+    throw error;
+  }
+}
 
 /** Comparte la imagen con el menú nativo del sistema (Instagram, WhatsApp, Telegram…). */
 export async function compartirImagen(

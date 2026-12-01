@@ -1,10 +1,3 @@
-// Genera SEO estático antes del build:
-//   - public/sitemap.xml  (solo con SITE_URL definida)
-//   - public/robots.txt   (se le añade la línea `Sitemap:` si hay SITE_URL)
-//
-// Uso:  node scripts/seo.mjs
-// Env:  SITE_URL (o VITE_SITE_URL)  → https://tudominio.com
-//       VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY → lista las obras publicadas
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";

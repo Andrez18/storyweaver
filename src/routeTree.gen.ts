@@ -12,9 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as EntrarRouteImport } from './routes/entrar'
 import { Route as PerfilRouteImport } from './routes/perfil'
+import { Route as TiposRouteImport } from './routes/tipos'
 import { Route as AutorIdRouteImport } from './routes/autor.$id'
 import { Route as EscribirIdRouteImport } from './routes/escribir.$id'
 import { Route as ObraIdRouteImport } from './routes/obra.$id'
+import { Route as SCodigoRouteImport } from './routes/s.$codigo'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -29,6 +31,11 @@ const EntrarRoute = EntrarRouteImport.update({
 const PerfilRoute = PerfilRouteImport.update({
   id: '/perfil',
   path: '/perfil',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TiposRoute = TiposRouteImport.update({
+  id: '/tipos',
+  path: '/tipos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AutorIdRoute = AutorIdRouteImport.update({
@@ -46,55 +53,85 @@ const ObraIdRoute = ObraIdRouteImport.update({
   path: '/obra/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SCodigoRoute = SCodigoRouteImport.update({
+  id: '/s/$codigo',
+  path: '/s/$codigo',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/entrar': typeof EntrarRoute
   '/perfil': typeof PerfilRoute
+  '/tipos': typeof TiposRoute
   '/autor/$id': typeof AutorIdRoute
   '/escribir/$id': typeof EscribirIdRoute
   '/obra/$id': typeof ObraIdRoute
+  '/s/$codigo': typeof SCodigoRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/entrar': typeof EntrarRoute
   '/perfil': typeof PerfilRoute
+  '/tipos': typeof TiposRoute
   '/autor/$id': typeof AutorIdRoute
   '/escribir/$id': typeof EscribirIdRoute
   '/obra/$id': typeof ObraIdRoute
+  '/s/$codigo': typeof SCodigoRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/entrar': typeof EntrarRoute
   '/perfil': typeof PerfilRoute
+  '/tipos': typeof TiposRoute
   '/autor/$id': typeof AutorIdRoute
   '/escribir/$id': typeof EscribirIdRoute
   '/obra/$id': typeof ObraIdRoute
+  '/s/$codigo': typeof SCodigoRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/entrar' | '/perfil' | '/autor/$id' | '/escribir/$id' | '/obra/$id'
+    | '/'
+    | '/entrar'
+    | '/perfil'
+    | '/tipos'
+    | '/autor/$id'
+    | '/escribir/$id'
+    | '/obra/$id'
+    | '/s/$codigo'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/entrar' | '/perfil' | '/autor/$id' | '/escribir/$id' | '/obra/$id'
+  to:
+    | '/'
+    | '/entrar'
+    | '/perfil'
+    | '/tipos'
+    | '/autor/$id'
+    | '/escribir/$id'
+    | '/obra/$id'
+    | '/s/$codigo'
   id:
     | '__root__'
     | '/'
     | '/entrar'
     | '/perfil'
+    | '/tipos'
     | '/autor/$id'
     | '/escribir/$id'
     | '/obra/$id'
+    | '/s/$codigo'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   EntrarRoute: typeof EntrarRoute
   PerfilRoute: typeof PerfilRoute
+  TiposRoute: typeof TiposRoute
   AutorIdRoute: typeof AutorIdRoute
   EscribirIdRoute: typeof EscribirIdRoute
   ObraIdRoute: typeof ObraIdRoute
+  SCodigoRoute: typeof SCodigoRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -120,6 +157,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PerfilRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tipos': {
+      id: '/tipos'
+      path: '/tipos'
+      fullPath: '/tipos'
+      preLoaderRoute: typeof TiposRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/autor/$id': {
       id: '/autor/$id'
       path: '/autor/$id'
@@ -141,6 +185,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ObraIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/s/$codigo': {
+      id: '/s/$codigo'
+      path: '/s/$codigo'
+      fullPath: '/s/$codigo'
+      preLoaderRoute: typeof SCodigoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -148,9 +199,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   EntrarRoute: EntrarRoute,
   PerfilRoute: PerfilRoute,
+  TiposRoute: TiposRoute,
   AutorIdRoute: AutorIdRoute,
   EscribirIdRoute: EscribirIdRoute,
   ObraIdRoute: ObraIdRoute,
+  SCodigoRoute: SCodigoRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,13 +1,22 @@
 import { describe, expect, it } from "vitest";
 
-import { FORMATOS, nombreArchivo, slug, textoCompartir } from "@/lib/compartir";
+import {
+  compartirEnlace,
+  enlacesCompartir,
+  FORMATOS,
+  nombreArchivo,
+  slug,
+  textoCompartir,
+} from "@/lib/compartir";
 import type { Escrito } from "@/lib/store";
 
 const doc: Escrito = {
   id: "abc-123",
+  tipo_id: "00000000-0000-0000-0000-000000000001",
   titulo: "La calma después de nosotros",
   subtitulo: "",
   contenido: "<p>El amor real no siempre llega cuando estamos listos.</p>",
+  sinopsis: "",
   fuente: "newsreader",
   etiquetas: [],
   estado: "publicado",
@@ -15,6 +24,8 @@ const doc: Escrito = {
   creado: "2026-01-01T00:00:00.000Z",
   actualizado: "2026-01-01T00:00:00.000Z",
   publicado_en: "2026-01-01T00:00:00.000Z",
+  meta_palabras: 0,
+  palabras: 9,
 };
 
 describe("compartir", () => {
@@ -41,5 +52,45 @@ describe("compartir", () => {
   it("ofrece formatos verticales y cuadrados de 1080 px", () => {
     expect(FORMATOS.vertical).toEqual({ ancho: 1080, alto: 1350, nombre: "4:5" });
     expect(FORMATOS.cuadrado).toEqual({ ancho: 1080, alto: 1080, nombre: "1:1" });
+  });
+
+  it("arma enlaces de redes con el texto y la URL sin imagen", () => {
+    const url = "https://ejemplo.com/obra/abc-123";
+    const enlaces = enlacesCompartir(doc, url);
+    const texto = textoCompartir(doc, url);
+    const corto = "“La calma después de nosotros” — Andrés Gómez";
+
+    expect(enlaces.whatsapp).toBe(`https://wa.me/?text=${encodeURIComponent(texto)}`);
+    expect(enlaces.telegram).toBe(
+      `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(corto)}`,
+    );
+    expect(enlaces.x).toBe(
+      `https://twitter.com/intent/tweet?text=${encodeURIComponent(corto)}&url=${encodeURIComponent(url)}`,
+    );
+    expect(enlaces.email).toBe(
+      `mailto:?subject=${encodeURIComponent(doc.titulo)}&body=${encodeURIComponent(texto)}`,
+    );
+  });
+
+  it("comparte solo texto y enlace con el menú nativo", async () => {
+    const original = navigator.share;
+    const llamadas: ShareData[] = [];
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: async (datos: ShareData) => {
+        llamadas.push(datos);
+      },
+    });
+
+    try {
+      const url = "https://ejemplo.com/obra/abc-123";
+      await expect(compartirEnlace(doc, url)).resolves.toBe("compartido");
+      expect(llamadas).toEqual([{ title: doc.titulo, text: textoCompartir(doc, url) }]);
+    } finally {
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: original,
+      });
+    }
   });
 });

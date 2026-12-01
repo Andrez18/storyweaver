@@ -4,9 +4,11 @@ import { puedeEditar, type Escrito } from "@/lib/store";
 
 const obra: Escrito = {
   id: "abc-123",
+  tipo_id: "00000000-0000-0000-0000-000000000001",
   titulo: "La calma después de nosotros",
   subtitulo: "",
   contenido: "<p>El amor real no siempre llega cuando estamos listos.</p>",
+  sinopsis: "",
   fuente: "newsreader",
   etiquetas: [],
   estado: "publicado",
@@ -14,6 +16,8 @@ const obra: Escrito = {
   creado: "2026-01-01T00:00:00.000Z",
   actualizado: "2026-01-01T00:00:00.000Z",
   publicado_en: "2026-01-01T00:00:00.000Z",
+  meta_palabras: 0,
+  palabras: 9,
   user_id: "autor-1",
 };
 

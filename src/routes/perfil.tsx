@@ -87,15 +87,37 @@ function PerfilPagina() {
         >
           ← Escritos
         </Link>
-        {id && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Link
-            to="/autor/$id"
-            params={{ id }}
+            to="/tipos"
             className="glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm"
           >
-            Ver mi página pública
+            Tipos de obra
           </Link>
-        )}
+          <Link
+            to="/"
+            search={{ vista: "favoritos" }}
+            className="glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm"
+          >
+            Favoritos
+          </Link>
+          <Link
+            to="/"
+            search={{ vista: "siguiendo" }}
+            className="glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm"
+          >
+            Siguiendo
+          </Link>
+          {id && (
+            <Link
+              to="/autor/$id"
+              params={{ id }}
+              className="glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm"
+            >
+              Ver mi página pública
+            </Link>
+          )}
+        </div>
       </header>
 
       <main className="mx-auto max-w-2xl px-5 pt-12">

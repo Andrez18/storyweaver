@@ -1,7 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 
+import { BotonSeguir } from "@/components/acciones-sociales";
 import { TarjetaObra } from "@/components/tarjeta-obra";
-import { perfil, publicadosDe } from "@/lib/store";
+import {
+  estadoAutor,
+  estadoSocial,
+  miPerfil,
+  perfil,
+  publicadosDe,
+  usaNube,
+  type EstadoAutor,
+  type EstadoSocial,
+} from "@/lib/store";
 
 export const Route = createFileRoute("/autor/$id")({
   loader: async ({ params }) => ({
@@ -32,12 +43,75 @@ export const Route = createFileRoute("/autor/$id")({
 });
 
 function Autor() {
-  const { autor, obras } = Route.useLoaderData();
+  const { id } = Route.useParams();
+  const inicial = Route.useLoaderData();
+  const [datos, setDatos] = useState(inicial);
+  const [socialAutor, setSocialAutor] = useState<EstadoAutor | null>(null);
+  const [soyYo, setSoyYo] = useState(false);
+  const [socialObras, setSocialObras] = useState<Record<string, EstadoSocial>>({});
+
+  // En local no hay SSR de localStorage: se vuelve a pedir desde el navegador
+  // para que la página del autor muestre sus obras publicadas.
+  useEffect(() => {
+    setDatos(inicial);
+    if (usaNube()) return;
+    let vivo = true;
+    Promise.all([perfil(id), publicadosDe(id)])
+      .then(([autor, obras]) => {
+        if (vivo) setDatos({ autor, obras });
+      })
+      .catch(() => {
+        /* se queda con lo que trajo el loader */
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [id, inicial]);
+
+  const { autor, obras } = datos;
   const nombre = autor?.nombre?.trim() || "Autor";
   const bio = autor?.biografia?.trim() || "";
   const lugar = autor?.ubicacion?.trim() || "";
   const enlace = autor?.enlace?.trim() || "";
   const foto = autor?.avatar_url?.trim() || "";
+
+  useEffect(() => {
+    let vivo = true;
+    setSocialAutor(null);
+    setSoyYo(false);
+    miPerfil()
+      .then(async (p) => {
+        if (!vivo) return;
+        setSoyYo(Boolean(p && p.id === id));
+        const estado = await estadoAutor(id);
+        if (vivo) setSocialAutor(estado);
+      })
+      .catch(() => {
+        if (vivo) setSocialAutor(null);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [id]);
+
+  useEffect(() => {
+    let vivo = true;
+    const ids = obras.map((o) => o.id);
+    if (ids.length === 0) {
+      setSocialObras({});
+      return;
+    }
+    estadoSocial(ids)
+      .then((m) => {
+        if (vivo) setSocialObras(m);
+      })
+      .catch(() => {
+        if (vivo) setSocialObras({});
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [obras]);
 
   return (
     <div className="min-h-screen pb-24">
@@ -72,13 +146,25 @@ function Autor() {
             {enlace.replace(/^https?:\/\//, "").replace(/\/$/, "")}
           </a>
         )}
-        <p className="mt-5 text-muted-foreground">
-          {obras.length === 0
-            ? "Todavía no ha publicado obras."
-            : obras.length === 1
-              ? "1 obra publicada"
-              : `${obras.length} obras publicadas`}
-        </p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-muted-foreground">
+          <span>
+            {obras.length === 0
+              ? "Todavía no ha publicado obras."
+              : obras.length === 1
+                ? "1 obra publicada"
+                : `${obras.length} obras publicadas`}
+          </span>
+          {socialAutor && (
+            <span>
+              {socialAutor.seguidores === 1 ? "1 seguidor" : `${socialAutor.seguidores} seguidores`}
+            </span>
+          )}
+        </div>
+        {!soyYo && socialAutor && (
+          <div className="mt-4 flex justify-center">
+            <BotonSeguir autorId={id} estado={socialAutor} onCambio={setSocialAutor} />
+          </div>
+        )}
         {!autor && (
           <p className="mt-2 text-sm text-muted-foreground">
             (Este autor todavía no tiene perfil público.)
@@ -88,7 +174,13 @@ function Autor() {
 
       <main className="mx-auto grid max-w-5xl gap-5 px-5 sm:grid-cols-2">
         {obras.map((e) => (
-          <TarjetaObra key={e.id} escrito={e} destino="obra" />
+          <TarjetaObra
+            key={e.id}
+            escrito={e}
+            destino="obra"
+            social={socialObras[e.id]}
+            onSocialChange={(estado) => setSocialObras((s) => ({ ...s, [e.id]: estado }))}
+          />
         ))}
       </main>
     </div>

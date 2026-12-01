@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useBlocker, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Highlight from "@tiptap/extension-highlight";
@@ -27,6 +27,8 @@ import {
   Download,
   Trash2,
   Type,
+  BookPlus,
+  ListTree,
 } from "lucide-react";
 import {
   FUENTES,
@@ -35,15 +37,25 @@ import {
   obtener,
   eliminar,
   esAutor,
+  listarTipos,
   nuevoEscrito,
   palabras,
   minutos,
   uidActual,
   usaNube,
+  TIPO_SISTEMA_ESCRITO,
   type Escrito,
+  type Obra,
+  type TipoObra,
 } from "@/lib/store";
+import { IconoTipo } from "@/components/icono-tipo";
+import { SelectorTipo } from "@/components/selector-tipo";
+import { secciones } from "@/lib/capitulos";
 
 export const Route = createFileRoute("/escribir/$id")({
+  validateSearch: (b: Record<string, unknown>): { tipo?: string } => {
+    return typeof b["tipo"] === "string" && b["tipo"].trim() ? { tipo: b["tipo"].trim() } : {};
+  },
   head: () => ({
     meta: [
       { title: "Escribir — Escritos" },
@@ -60,16 +72,21 @@ export const Route = createFileRoute("/escribir/$id")({
 
 function Escribir() {
   const { id } = Route.useParams();
+  const { tipo: tipoId } = Route.useSearch();
   const nav = useNavigate();
-  const [doc, setDoc] = useState<Escrito | null>(null);
+  const [doc, setDoc] = useState<Obra | null>(null);
+  const [tipos, setTipos] = useState<TipoObra[] | null>(null);
+  const [eligiendo, setEligiendo] = useState(false);
   const [bloqueo, setBloqueo] = useState<"no-existe" | "no-autor" | "error" | null>(null);
-  const [ajeno, setAjeno] = useState<Escrito | null>(null);
+  const [ajeno, setAjeno] = useState<Obra | null>(null);
   const [enfoque, setEnfoque] = useState(false);
   const [meta, setMeta] = useState(1000);
   const [estado, setEstado] = useState("Guardado");
   const [panel, setPanel] = useState(false);
+  const [indiceAbierto, setIndiceAbierto] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pendiente = useRef<Escrito | null>(null);
+  const esVerso = doc?.tipo.modo === "verso";
 
   // En la nube, solo quien tiene sesión puede abrir el editor.
   useEffect(() => {
@@ -90,15 +107,24 @@ function Escribir() {
     enableBeforeUnload: () => pendiente.current !== null,
   });
 
+  // Tipos disponibles para crear una obra y para los valores por defecto.
   useEffect(() => {
-    setMeta(Number(localStorage.getItem("escritos.meta") || 1000));
+    let vivo = true;
+    listarTipos({ soloMios: true })
+      .then((l) => vivo && setTipos(l))
+      .catch(() => vivo && setTipos([TIPO_SISTEMA_ESCRITO]));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  // Obra existente.
+  useEffect(() => {
+    if (id === "nuevo") return;
     setDoc(null);
     setBloqueo(null);
     setAjeno(null);
-    if (id === "nuevo") {
-      setDoc(nuevoEscrito());
-      return;
-    }
+    setEligiendo(false);
     let vivo = true;
     obtener(id)
       .then(async (d) => {
@@ -106,8 +132,10 @@ function Escribir() {
         if (!d) return setBloqueo("no-existe");
         const ok = await esAutor(d);
         if (!vivo) return;
-        if (ok) setDoc(d);
-        else {
+        if (ok) {
+          setDoc(d);
+          setMeta(d.meta_palabras);
+        } else {
           setAjeno(d);
           setBloqueo("no-autor");
         }
@@ -118,6 +146,24 @@ function Escribir() {
     };
   }, [id]);
 
+  // Obra nueva: espera a que carguen los tipos y a que se elija uno.
+  useEffect(() => {
+    if (id !== "nuevo") return;
+    setDoc(null);
+    setBloqueo(null);
+    setAjeno(null);
+    setEligiendo(false);
+    if (!tipos) return;
+    if (!tipoId) {
+      setEligiendo(true);
+      return;
+    }
+    const tipo = tipos.find((t) => t.id === tipoId) ?? TIPO_SISTEMA_ESCRITO;
+    const nuevo = nuevoEscrito(tipo);
+    setDoc(nuevo);
+    setMeta(nuevo.meta_palabras);
+  }, [id, tipoId, tipos]);
+
   const editor = useEditor(
     {
       immediatelyRender: false,
@@ -125,11 +171,17 @@ function Escribir() {
         StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
         Highlight,
         TextAlign.configure({ types: ["heading", "paragraph"] }),
-        Placeholder.configure({ placeholder: "Había una vez…" }),
+        Placeholder.configure({
+          placeholder: esVerso ? "Escribe tu primer verso…" : "Había una vez…",
+        }),
         Focus.configure({ mode: "deepest" }),
       ],
       content: doc?.contenido ?? "",
-      editorProps: { attributes: { class: "prosa min-h-[60vh] text-[1.2rem]" } },
+      editorProps: {
+        attributes: {
+          class: `prosa min-h-[60vh] text-[1.2rem] ${esVerso ? "verso" : ""}`,
+        },
+      },
       onUpdate: ({ editor }) => cambiar({ contenido: editor.getHTML() }),
     },
     [doc?.id],
@@ -182,7 +234,7 @@ function Escribir() {
       nav({ to: "/entrar" });
       return;
     }
-    const n: Escrito = {
+    const n: Obra = {
       ...doc,
       contenido: editor?.getHTML() ?? doc.contenido,
       estado: "publicado",
@@ -199,16 +251,72 @@ function Escribir() {
 
   function exportar() {
     if (!doc) return;
-    const html = `<!doctype html><meta charset="utf-8"><title>${doc.titulo}</title><body style="max-width:680px;margin:60px auto;font-family:${fuenteCss(doc.fuente)};line-height:1.7;font-size:20px"><h1>${doc.titulo}</h1><p><em>${doc.subtitulo}</em></p>${doc.contenido}</body>`;
+    const verso = doc.tipo.modo === "verso";
+    const estilo = verso
+      ? "<style>p{margin:0;white-space:pre-wrap}p:empty::before{content:'\\00a0'}</style>"
+      : "";
+    const html = `<!doctype html><meta charset="utf-8"><title>${doc.titulo}</title>${estilo}<body style="max-width:680px;margin:60px auto;font-family:${fuenteCss(doc.fuente)};line-height:${verso ? 1.85 : 1.7};font-size:20px"><h1>${doc.titulo}</h1><p><em>${doc.subtitulo}</em></p>${doc.contenido}</body>`;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     a.download = `${doc.titulo || "escrito"}.html`;
     a.click();
   }
 
+  const seccionesDoc = useMemo(() => secciones(doc?.contenido ?? ""), [doc?.contenido]);
+
   if (bloqueo) return <SinAcceso motivo={bloqueo} doc={ajeno} />;
+  if (eligiendo)
+    return (
+      <SelectorTipo
+        tipos={tipos ?? [TIPO_SISTEMA_ESCRITO]}
+        onElegir={(t) =>
+          nav({
+            to: "/escribir/$id",
+            params: { id: "nuevo" },
+            search: { tipo: t.id },
+            replace: true,
+          })
+        }
+      />
+    );
   if (!doc) return <p className="p-10 text-center text-muted-foreground">Cargando…</p>;
   const n = palabras(doc.contenido);
+  const totalCapitulos = seccionesDoc.filter((s) => s.nivel === 1).length;
+
+  function irASeccion(indice: number) {
+    if (!editor) return;
+    const nodos = editor.view.dom.querySelectorAll<HTMLElement>("h1, h2, h3");
+    const el = nodos[indice];
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    try {
+      const pos = editor.view.posAtDOM(el, 0);
+      editor
+        .chain()
+        .focus()
+        .setTextSelection(pos + 1)
+        .run();
+    } catch {
+      /* si el nodo no pertenece al documento del editor, basta con desplazarse */
+    }
+    setIndiceAbierto(false);
+  }
+
+  function nuevoCapitulo() {
+    if (!editor || !doc) return;
+    const unidad = doc.tipo.unidad.trim() || "Capítulo";
+    const titulo = `${unidad} ${totalCapitulos + 1}`;
+    const bloque = [
+      { type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: titulo }] },
+      { type: "paragraph" },
+    ];
+    if (editor.state.doc.textContent.trim() === "") {
+      editor.chain().focus().setContent(bloque).run();
+    } else {
+      editor.chain().focus().insertContentAt(editor.state.doc.content.size, bloque).run();
+    }
+    setIndiceAbierto(false);
+  }
 
   return (
     <div className="min-h-screen bg-paper pb-40">
@@ -222,8 +330,23 @@ function Escribir() {
         </Link>
         <span className="truncate text-xs text-muted-foreground">{estado}</span>
         <div className="flex items-center gap-2">
+          {doc.tipo.estructura === "capitulos" && (
+            <button
+              onClick={() => {
+                setIndiceAbierto(!indiceAbierto);
+                setPanel(false);
+              }}
+              className={`glass grid h-10 w-10 place-items-center rounded-full ${indiceAbierto ? "bg-highlight" : ""}`}
+              aria-label="Índice de capítulos"
+            >
+              <ListTree className="h-4 w-4" />
+            </button>
+          )}
           <button
-            onClick={() => setPanel(!panel)}
+            onClick={() => {
+              setPanel(!panel);
+              setIndiceAbierto(false);
+            }}
             className="glass grid h-10 w-10 place-items-center rounded-full"
             aria-label="Ajustes"
           >
@@ -255,8 +378,60 @@ function Escribir() {
         </div>
       </header>
 
+      {indiceAbierto && doc.tipo.estructura === "capitulos" && (
+        <div className="glass fixed right-4 top-16 z-30 w-80 rounded-3xl p-5 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-semibold">Índice</p>
+            <button
+              onClick={nuevoCapitulo}
+              className="inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1.5 text-xs font-medium transition hover:bg-secondary/70"
+            >
+              <BookPlus className="h-3.5 w-3.5" /> Añadir {doc.tipo.unidad.toLowerCase()}
+            </button>
+          </div>
+          {seccionesDoc.length === 0 ? (
+            <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+              Aún no hay nada en el índice. Pulsa «Añadir» o escribe un título con H1 para empezar.
+            </p>
+          ) : (
+            <ol className="mt-3 max-h-[60vh] space-y-0.5 overflow-auto">
+              {seccionesDoc.map((s, i) => (
+                <li key={s.id} style={{ paddingLeft: (s.nivel - 1) * 14 }}>
+                  <button
+                    onClick={() => irASeccion(i)}
+                    className="w-full truncate rounded-lg px-2 py-1.5 text-left transition hover:bg-secondary"
+                    title={s.titulo}
+                  >
+                    {s.titulo}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+
       {panel && (
         <div className="glass fixed right-4 top-16 z-30 w-72 rounded-3xl p-5 text-sm">
+          <div className="mb-4 flex items-center gap-2">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-secondary">
+              <IconoTipo nombre={doc.tipo.icono} className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold">{doc.tipo.nombre}</p>
+              <Link
+                to="/tipos"
+                className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+              >
+                Gestionar tipos
+              </Link>
+            </div>
+          </div>
+          {esVerso && (
+            <p className="mb-4 rounded-2xl bg-secondary px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+              Intro crea un verso nuevo. Deja una línea en blanco para separar estrofas.
+            </p>
+          )}
           <p className="mb-2 font-semibold">Tipografía de la obra</p>
           <div className="grid grid-cols-2 gap-2">
             {FUENTES.map((f) => (
@@ -294,13 +469,16 @@ function Escribir() {
           <label className="mt-3 block font-semibold">Meta de palabras</label>
           <input
             type="number"
+            min={0}
             value={meta}
             onChange={(e) => {
-              setMeta(+e.target.value);
-              localStorage.setItem("escritos.meta", e.target.value);
+              const v = Math.max(0, Math.trunc(+e.target.value) || 0);
+              setMeta(v);
+              cambiar({ meta_palabras: v });
             }}
             className="mt-1 w-full rounded-xl bg-secondary px-3 py-2 outline-none"
           />
+          <span className="mt-1 block text-xs text-muted-foreground">0 significa sin meta.</span>
           <div className="mt-4 flex gap-2">
             <button
               onClick={exportar}
@@ -345,22 +523,42 @@ function Escribir() {
         </div>
       </main>
 
-      {editor && <Barra editor={editor} />}
+      {editor && (
+        <Barra
+          editor={editor}
+          esCapitulos={doc.tipo.estructura === "capitulos"}
+          unidad={doc.tipo.unidad}
+          onNuevoCapitulo={nuevoCapitulo}
+        />
+      )}
 
       <footer className="fixed bottom-24 left-1/2 z-10 -translate-x-1/2 text-xs text-muted-foreground sm:bottom-6 sm:left-6 sm:translate-x-0">
-        {n} / {meta} palabras · {minutos(n)} min
-        <div className="mt-1 h-1 w-40 overflow-hidden rounded-full bg-secondary">
-          <div
-            className="h-full bg-primary transition-all"
-            style={{ width: `${Math.min(100, (n / meta) * 100)}%` }}
-          />
-        </div>
+        {n}
+        {meta > 0 ? ` / ${meta}` : ""} palabras · {minutos(n)} min
+        {meta > 0 && (
+          <div className="mt-1 h-1 w-40 overflow-hidden rounded-full bg-secondary">
+            <div
+              className="h-full bg-primary transition-all"
+              style={{ width: `${Math.min(100, (n / meta) * 100)}%` }}
+            />
+          </div>
+        )}
       </footer>
     </div>
   );
 }
 
-function Barra({ editor }: { editor: Editor }) {
+function Barra({
+  editor,
+  esCapitulos,
+  unidad,
+  onNuevoCapitulo,
+}: {
+  editor: Editor;
+  esCapitulos: boolean;
+  unidad: string;
+  onNuevoCapitulo: () => void;
+}) {
   const [, re] = useState(0);
   useEffect(() => {
     const f = () => re((x) => x + 1);
@@ -393,6 +591,14 @@ function Barra({ editor }: { editor: Editor }) {
   );
   return (
     <div className="glass fixed bottom-4 left-1/2 z-20 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-2xl p-1.5">
+      {esCapitulos && (
+        <>
+          <B label={`Añadir ${unidad.toLowerCase()}`} on={onNuevoCapitulo}>
+            <BookPlus className="h-4 w-4" />
+          </B>
+          <span className="mx-1 h-5 w-px shrink-0 bg-border" />
+        </>
+      )}
       <B
         label="Título 1"
         act={editor.isActive("heading", { level: 1 })}

@@ -1,33 +1,56 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { PenLine, LogIn, LogOut, Search, User, X } from "lucide-react";
+import { IconoTipo } from "@/components/icono-tipo";
 import { TarjetaObra } from "@/components/tarjeta-obra";
 import {
   TAMANO_PAGINA,
   buscarPublicados,
+  estadoSocial,
   filtrarLocal,
   listar,
+  listarTipos,
   miPerfil,
+  obrasFavoritas,
+  obrasSiguiendo,
   sb,
   usaNube,
-  type Escrito,
+  type EstadoSocial,
+  type Obra,
+  type TipoObra,
 } from "@/lib/store";
 
-type Busqueda = { q?: string; tag?: string };
+type Vista = "publicados" | "siguiendo" | "favoritos" | "todos";
+
+const ETIQUETAS_VISTA: Record<Vista, string> = {
+  publicados: "Publicados",
+  siguiendo: "Siguiendo",
+  favoritos: "Favoritos",
+  todos: "Mi escritorio",
+};
+
+const esVista = (v: string | undefined): v is Vista =>
+  v === "publicados" || v === "siguiendo" || v === "favoritos" || v === "todos";
+
+type Busqueda = { q?: string; tag?: string; tipo?: string; vista?: string };
 
 function conBusqueda(s: Busqueda, cambios: Busqueda): Busqueda {
   const n = { ...s, ...cambios };
   const r: Busqueda = {};
   if (n.q) r.q = n.q;
   if (n.tag) r.tag = n.tag;
+  if (n.tipo) r.tipo = n.tipo;
+  if (n.vista) r.vista = n.vista;
   return r;
 }
 
 export const Route = createFileRoute("/")({
-  validateSearch: (b: Record<string, unknown>): { q?: string; tag?: string } => {
-    const r: { q?: string; tag?: string } = {};
+  validateSearch: (b: Record<string, unknown>): Busqueda => {
+    const r: Busqueda = {};
     if (typeof b["q"] === "string" && b["q"].trim()) r.q = b["q"].trim();
     if (typeof b["tag"] === "string" && b["tag"].trim()) r.tag = b["tag"].trim();
+    if (typeof b["tipo"] === "string" && b["tipo"].trim()) r.tipo = b["tipo"].trim();
+    if (typeof b["vista"] === "string" && esVista(b["vista"])) r.vista = b["vista"];
     return r;
   },
   head: () => ({
@@ -48,14 +71,21 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const { q = "", tag = "" } = Route.useSearch();
+  const { q = "", tag = "", tipo = "", vista } = Route.useSearch();
   const nav = useNavigate();
-  const [tab, setTab] = useState<"publicados" | "todos">("publicados");
+  const [tab, setTab] = useState<Vista>(esVista(vista) ? vista : "publicados");
   const [texto, setTexto] = useState(q);
-  const [items, setItems] = useState<Escrito[] | null>(null);
+  const [items, setItems] = useState<Obra[] | null>(null);
+  const [social, setSocial] = useState<Record<string, EstadoSocial>>({});
+  const [errorVista, setErrorVista] = useState<string | null>(null);
+  const [tipos, setTipos] = useState<TipoObra[]>([]);
   const [pagina, setPagina] = useState(1);
   const [logueado, setLogueado] = useState(!usaNube());
   const [nombre, setNombre] = useState("");
+
+  useEffect(() => {
+    setTab(esVista(vista) ? vista : "publicados");
+  }, [vista]);
 
   useEffect(() => {
     const c = sb();
@@ -72,6 +102,16 @@ function Index() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  useEffect(() => {
+    let vivo = true;
+    listarTipos()
+      .then((l) => vivo && setTipos(l))
+      .catch(() => vivo && setTipos([]));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
   // El buscador escribe en la URL (compartible) con un pequeño rebote.
   useEffect(() => setTexto(q), [q]);
   useEffect(() => {
@@ -83,26 +123,69 @@ function Index() {
     return () => clearTimeout(t);
   }, [texto, q, nav]);
 
-  useEffect(() => setPagina(1), [q, tag, tab]);
+  useEffect(() => setPagina(1), [q, tag, tipo, tab]);
 
   useEffect(() => {
     let vivo = true;
     setItems(null);
-    const f = { q, tag, desde: 0, limite: TAMANO_PAGINA * pagina };
-    const cargar =
-      tab === "publicados"
-        ? buscarPublicados(f)
-        : listar(false).then((l) => filtrarLocal(l, f, false));
-    cargar.then((l) => vivo && setItems(l)).catch(() => vivo && setItems([]));
+    setErrorVista(null);
+    const f = { q, tag, tipo, desde: 0, limite: TAMANO_PAGINA * pagina };
+    const cargar = async (): Promise<Obra[]> => {
+      if (tab === "publicados") return buscarPublicados(f);
+      if (tab === "todos") return filtrarLocal(await listar(false), f, false);
+      const base = tab === "siguiendo" ? await obrasSiguiendo() : await obrasFavoritas();
+      return filtrarLocal(base, f, true);
+    };
+    cargar()
+      .then(async (l) => {
+        if (!vivo) return;
+        setItems(l);
+        try {
+          const estados = l.length > 0 ? await estadoSocial(l.map((e) => e.id)) : {};
+          if (vivo) setSocial(estados);
+        } catch {
+          if (vivo) setSocial({});
+        }
+      })
+      .catch((e) => {
+        if (!vivo) return;
+        setItems([]);
+        setErrorVista(
+          e instanceof Error ? e.message : "No se pudo cargar la biblioteca. Inténtalo de nuevo.",
+        );
+      });
     return () => {
       vivo = false;
     };
-  }, [q, tag, tab, pagina]);
+  }, [q, tag, tipo, tab, pagina]);
+
+  function cambiarTab(t: Vista) {
+    setTab(t);
+    nav({
+      to: "/",
+      search: (s) => conBusqueda(s, { vista: t === "publicados" ? "" : t }),
+    });
+  }
+
+  function actualizarSocial(id: string, estado: EstadoSocial) {
+    setSocial((s) => ({ ...s, [id]: estado }));
+    if (tab === "favoritos" && !estado.favorito)
+      setItems((l) => (l ? l.filter((e) => e.id !== id) : l));
+  }
 
   const etiquetas = [...new Set((items ?? []).flatMap((e) => e.etiquetas))].slice(0, 12);
-  const filtrando = Boolean(q || tag);
+  const filtrando = Boolean(q || tag || tipo);
   const hayMas = Boolean(items && items.length === TAMANO_PAGINA * pagina);
-  const limpiar = () => nav({ to: "/", search: () => ({}) });
+  const limpiar = () =>
+    nav({ to: "/", search: (s) => conBusqueda(s, { q: "", tag: "", tipo: "" }) });
+  const vacio =
+    tab === "siguiendo"
+      ? "Todavía no sigues a ningún escritor."
+      : tab === "favoritos"
+        ? "Todavía no has guardado ninguna obra."
+        : tab === "todos"
+          ? "Tu escritorio está vacío."
+          : "Aún no hay escritos aquí.";
 
   return (
     <div className="min-h-screen pb-24">
@@ -122,7 +205,7 @@ function Index() {
               <button
                 onClick={async () => {
                   await sb()?.auth.signOut();
-                  setTab("publicados");
+                  cambiarTab("publicados");
                 }}
                 className="glass grid h-9 w-9 place-items-center rounded-full"
                 title="Cerrar sesión"
@@ -176,17 +259,50 @@ function Index() {
         )}
       </div>
 
-      <div className="mx-auto mb-6 flex max-w-xs rounded-full bg-secondary p-1 text-sm">
-        {(["publicados", ...(logueado ? ["todos"] : [])] as ("publicados" | "todos")[]).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`flex-1 rounded-full py-2 font-medium transition ${tab === t ? "bg-card shadow-float" : "text-muted-foreground"}`}
-          >
-            {t === "publicados" ? "Publicados" : "Mi escritorio"}
-          </button>
-        ))}
+      <div className="mx-auto mb-6 flex max-w-md flex-wrap justify-center gap-1 rounded-3xl bg-secondary p-1 text-sm">
+        {(["publicados", ...(logueado ? ["siguiendo", "favoritos", "todos"] : [])] as Vista[]).map(
+          (t) => (
+            <button
+              key={t}
+              onClick={() => cambiarTab(t)}
+              className={`rounded-full px-4 py-2 font-medium transition ${tab === t ? "bg-card shadow-float" : "text-muted-foreground"}`}
+            >
+              {ETIQUETAS_VISTA[t]}
+            </button>
+          ),
+        )}
       </div>
+
+      {errorVista && (
+        <p className="mx-auto mb-5 max-w-3xl rounded-2xl bg-highlight px-4 py-3 text-sm text-accent-foreground">
+          {errorVista}
+        </p>
+      )}
+
+      {(tipos.length > 1 || tipo) && (
+        <div className="mx-auto mb-5 flex max-w-5xl flex-wrap justify-center gap-2 px-5 text-xs">
+          {tipos.map((t) => {
+            const activo = tipo === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() =>
+                  nav({ to: "/", search: (s) => conBusqueda(s, { tipo: activo ? "" : t.id }) })
+                }
+                aria-pressed={activo}
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 transition ${
+                  activo
+                    ? "bg-primary font-medium text-primary-foreground"
+                    : "bg-secondary hover:bg-secondary/70"
+                }`}
+              >
+                <IconoTipo nombre={t.icono} className="h-3.5 w-3.5" />
+                {t.nombre}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {(etiquetas.length > 0 || tag) && (
         <div className="mx-auto mb-7 flex max-w-5xl flex-wrap justify-center gap-2 px-5 text-xs">
@@ -220,14 +336,28 @@ function Index() {
         {items?.length === 0 && (
           <div className="col-span-full rounded-3xl bg-card p-10 text-center shadow-float">
             <p className="font-serif text-2xl">
-              {filtrando ? "No hay nada con esa búsqueda." : "Aún no hay escritos aquí."}
+              {filtrando ? "No hay nada con esa búsqueda." : vacio}
             </p>
+            {!filtrando && (tab === "siguiendo" || tab === "favoritos") && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {tab === "siguiendo"
+                  ? "Abre una obra y pulsa «Seguir» junto al autor."
+                  : "Pulsa el marcador de cualquier obra para guardarla."}
+              </p>
+            )}
             {filtrando ? (
               <button
                 onClick={limpiar}
                 className="mt-5 inline-flex rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground"
               >
                 Quitar filtros
+              </button>
+            ) : tab === "siguiendo" || tab === "favoritos" ? (
+              <button
+                onClick={() => cambiarTab("publicados")}
+                className="mt-5 inline-flex rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground"
+              >
+                Ver publicados
               </button>
             ) : (
               <Link
@@ -244,7 +374,9 @@ function Index() {
           <TarjetaObra
             key={e.id}
             escrito={e}
-            destino={e.estado === "publicado" && tab === "publicados" ? "obra" : "escribir"}
+            destino={e.estado === "publicado" && tab !== "todos" ? "obra" : "escribir"}
+            social={social[e.id]}
+            onSocialChange={(n) => actualizarSocial(e.id, n)}
           />
         ))}
         {hayMas && (

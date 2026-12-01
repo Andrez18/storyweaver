@@ -104,6 +104,7 @@
 .prosa h1 { font-size: 1.9em; line-height: 1.2; font-weight: 600; margin-top: 1.4em; }
 .prosa h2 { font-size: 1.45em; line-height: 1.25; font-weight: 600; margin-top: 1.3em; }
 .prosa h3 { font-size: 1.15em; font-weight: 600; margin-top: 1.2em; }
+.prosa h1, .prosa h2, .prosa h3 { scroll-margin-top: 5rem; }
 .prosa blockquote { border-left: 3px solid var(--ink); padding-left: 1em; font-style: italic; }
 .prosa ul { list-style: disc; padding-left: 1.4em; }
 .prosa ol { list-style: decimal; padding-left: 1.4em; }
@@ -117,6 +118,11 @@
 .prosa.capitular > p:first-of-type::first-letter {
   float: left; font-size: 3.4em; line-height: 0.9; padding: 0.06em 0.1em 0 0; font-weight: 600;
 }
+/* Poesía: cada párrafo es un verso; un párrafo vacío separa estrofas. */
+.prosa.verso { white-space: pre-wrap; line-height: 1.85; }
+.prosa.verso p { margin-block: 0; }
+.prosa.verso p:empty:not(.is-editor-empty)::before { content: "\00a0"; }
+.prosa.verso > h1 + p, .prosa.verso > h2 + p, .prosa.verso > h3 + p { margin-top: 0.6em; }
 .ProseMirror:focus { outline: none; }
 .enfoque .ProseMirror > *:not(.has-focus) { opacity: 0.28; transition: opacity 0.3s; }
 ::selection { background: var(--highlight); }
