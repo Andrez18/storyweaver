@@ -12,24 +12,12 @@ import {
   textoCompartir,
 } from "@/lib/compartir";
 import { acortarObra, urlCorta } from "@/lib/enlaces";
+import { copiarTexto } from "@/lib/portapapeles";
 import { extracto, fuenteCss, minutos, palabras, type Obra } from "@/lib/store";
 
 const FORMATO = "vertical" as const;
 
 type Props = { doc: Obra; onCerrar: () => void };
-
-function copiarRespaldo(texto: string): boolean {
-  const area = document.createElement("textarea");
-  area.value = texto;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.select();
-  const listo = document.execCommand("copy");
-  area.remove();
-  return listo;
-}
 
 export function CompartirModal({ doc, onCerrar }: Props) {
   const [url, setUrl] = useState("");
@@ -40,12 +28,14 @@ export function CompartirModal({ doc, onCerrar }: Props) {
 
   useEffect(() => {
     let vivo = true;
-    const original = window.location.href;
     const base =
       (import.meta.env["VITE_SITE_URL"] as string | undefined)?.replace(/\/+$/, "") ||
       window.location.origin;
+    const completo = `${base}/obra/${encodeURIComponent(doc.id)}`;
 
-    setUrl(original);
+    // Se deja vacío mientras se acorta para que nadie copie el enlace largo
+    // si pulsa justo antes de que termine.
+    setUrl("");
     setEstadoEnlace("acortando");
     setNativo(typeof navigator !== "undefined" && typeof navigator.share === "function");
 
@@ -56,7 +46,9 @@ export function CompartirModal({ doc, onCerrar }: Props) {
         setEstadoEnlace("corto");
       })
       .catch(() => {
-        if (vivo) setEstadoEnlace("completo");
+        if (!vivo) return;
+        setUrl(completo);
+        setEstadoEnlace("completo");
       });
 
     return () => {
@@ -91,14 +83,7 @@ export function CompartirModal({ doc, onCerrar }: Props) {
 
   async function copiar(texto: string, mensaje: string) {
     if (!texto) return;
-    try {
-      await navigator.clipboard.writeText(texto);
-      toast.success(mensaje);
-      return;
-    } catch {
-      // Algunos navegadores sin HTTPS no exponen el portapapeles moderno.
-    }
-    if (copiarRespaldo(texto)) toast.success(mensaje);
+    if (await copiarTexto(texto)) toast.success(mensaje);
     else toast.error("No se pudo copiar. Selecciona el enlace y cópialo manualmente.");
   }
 
@@ -287,7 +272,10 @@ export function CompartirModal({ doc, onCerrar }: Props) {
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center justify-center gap-2 rounded-full bg-secondary px-3 py-2.5 text-sm font-medium transition hover:bg-secondary/70"
+                aria-disabled={!url}
+                className={`flex items-center justify-center gap-2 rounded-full bg-secondary px-3 py-2.5 text-sm font-medium transition hover:bg-secondary/70 ${
+                  url ? "" : "pointer-events-none opacity-50"
+                }`}
               >
                 <Icono className="h-4 w-4" aria-hidden />
                 {nombre}

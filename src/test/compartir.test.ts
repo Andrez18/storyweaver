@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   compartirEnlace,
   enlacesCompartir,
+  enlacesRedes,
   FORMATOS,
   nombreArchivo,
   slug,
   textoCompartir,
+  textoCompartirPerfil,
+  textoCortoCompartirPerfil,
 } from "@/lib/compartir";
 import type { Escrito } from "@/lib/store";
 
@@ -69,6 +72,23 @@ describe("compartir", () => {
     );
     expect(enlaces.email).toBe(
       `mailto:?subject=${encodeURIComponent(doc.titulo)}&body=${encodeURIComponent(texto)}`,
+    );
+  });
+
+  it("prepara el texto y los enlaces para compartir un perfil de autor", () => {
+    const url = "https://ejemplo.com/s/autor123";
+    const texto = textoCompartirPerfil("Andrés Gómez", url);
+    const corto = textoCortoCompartirPerfil("Andrés Gómez");
+    const enlaces = enlacesRedes(texto, corto, url, "Andrés Gómez — Escritos");
+
+    expect(texto).toBe("Andrés Gómez en Escritos\nhttps://ejemplo.com/s/autor123");
+    expect(corto).toBe("Andrés Gómez en Escritos");
+    expect(enlaces.whatsapp).toBe(`https://wa.me/?text=${encodeURIComponent(texto)}`);
+    expect(enlaces.x).toBe(
+      `https://twitter.com/intent/tweet?text=${encodeURIComponent(corto)}&url=${encodeURIComponent(url)}`,
+    );
+    expect(enlaces.email).toBe(
+      `mailto:?subject=${encodeURIComponent("Andrés Gómez — Escritos")}&body=${encodeURIComponent(texto)}`,
     );
   });
 

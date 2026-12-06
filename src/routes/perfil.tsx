@@ -1,6 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { Share2 } from "lucide-react";
 import { toast } from "sonner";
+import { CompartirAutorModal } from "@/components/compartir-autor";
 import { guardarPerfil, miPerfil, usaNube, type Perfil } from "@/lib/store";
 
 export const Route = createFileRoute("/perfil")({
@@ -36,6 +38,7 @@ function PerfilPagina() {
   const [f, setF] = useState<Campos | null>(null);
   const [id, setId] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const [compartir, setCompartir] = useState(false);
 
   useEffect(() => {
     let vivo = true;
@@ -116,6 +119,16 @@ function PerfilPagina() {
             >
               Ver mi página pública
             </Link>
+          )}
+          {id && (
+            <button
+              type="button"
+              onClick={() => setCompartir(true)}
+              className="glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm"
+            >
+              <Share2 className="h-4 w-4" aria-hidden />
+              Compartir mi perfil
+            </button>
           )}
         </div>
       </header>
@@ -208,6 +221,14 @@ function PerfilPagina() {
           </form>
         )}
       </main>
+
+      {compartir && id && (
+        <CompartirAutorModal
+          autorId={id}
+          nombre={f?.nombre || "Autor"}
+          onCerrar={() => setCompartir(false)}
+        />
+      )}
     </div>
   );
 }

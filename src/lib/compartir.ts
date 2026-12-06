@@ -421,36 +421,58 @@ export type EnlacesCompartir = {
 };
 
 /** Enlaces directos a las redes más usadas. Comparten texto y enlace, sin imagen. */
-export function enlacesCompartir(doc: Escrito, url: string): EnlacesCompartir {
-  const texto = textoCompartir(doc, url);
-  const corto = textoCortoCompartir(doc);
-  const titulo = doc.titulo.trim() || "Sin título";
+export function enlacesRedes(
+  texto: string,
+  corto: string,
+  url: string,
+  asunto = corto,
+): EnlacesCompartir {
   return {
     whatsapp: `https://wa.me/?text=${encodeURIComponent(texto)}`,
     telegram: `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(corto)}`,
     x: `https://twitter.com/intent/tweet?text=${encodeURIComponent(corto)}&url=${encodeURIComponent(url)}`,
-    email: `mailto:?subject=${encodeURIComponent(titulo)}&body=${encodeURIComponent(texto)}`,
+    email: `mailto:?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(texto)}`,
   };
+}
+
+/** Enlaces directos a las redes más usadas para compartir una obra. */
+export function enlacesCompartir(doc: Escrito, url: string): EnlacesCompartir {
+  const texto = textoCompartir(doc, url);
+  const corto = textoCortoCompartir(doc);
+  const titulo = doc.titulo.trim() || "Sin título";
+  return enlacesRedes(texto, corto, url, titulo);
+}
+
+/** Texto para compartir el perfil público de un autor. */
+export function textoCompartirPerfil(nombre: string, url: string): string {
+  return `${nombre.trim() || "Autor"} en Escritos\n${url}`;
+}
+
+/** Texto corto del perfil, para redes que reciben la URL por separado. */
+export function textoCortoCompartirPerfil(nombre: string): string {
+  return `${nombre.trim() || "Autor"} en Escritos`;
 }
 
 export type ResultadoCompartir = "compartido" | "cancelado" | "sin-soporte";
 
-/** Comparte el enlace con el menú nativo del sistema. No requiere generar ni
- *  descargar ninguna imagen. */
-export async function compartirEnlace(doc: Escrito, url: string): Promise<ResultadoCompartir> {
+/** Comparte un título y un texto con el menú nativo del sistema. */
+export async function compartirTexto(titulo: string, texto: string): Promise<ResultadoCompartir> {
   if (typeof navigator === "undefined" || typeof navigator.share !== "function") {
     return "sin-soporte";
   }
   try {
-    await navigator.share({
-      title: doc.titulo.trim() || "Escrito",
-      text: textoCompartir(doc, url),
-    });
+    await navigator.share({ title: titulo, text: texto });
     return "compartido";
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") return "cancelado";
     throw error;
   }
+}
+
+/** Comparte el enlace con el menú nativo del sistema. No requiere generar ni
+ *  descargar ninguna imagen. */
+export async function compartirEnlace(doc: Escrito, url: string): Promise<ResultadoCompartir> {
+  return compartirTexto(doc.titulo.trim() || "Escrito", textoCompartir(doc, url));
 }
 
 /** Comparte la imagen con el menú nativo del sistema (Instagram, WhatsApp, Telegram…). */

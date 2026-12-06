@@ -321,15 +321,26 @@ create policy "Cada uno deja de seguir"
   using (auth.uid() = seguidor_id);
 
 -- =====================================================
--- Enlaces cortos para compartir obras
+-- Enlaces cortos para compartir obras y perfiles de autor
 -- =====================================================
 create table if not exists public.enlaces_cortos (
   codigo   text primary key check (codigo ~ '^[a-z0-9]{4,16}$'),
-  obra_id  uuid not null unique references public.escritos(id) on delete cascade,
-  creado   timestamptz not null default now()
+  obra_id  uuid references public.escritos(id) on delete cascade,
+  autor_id uuid references public.perfiles(id) on delete cascade,
+  creado   timestamptz not null default now(),
+  check ((obra_id is not null) <> (autor_id is not null))
 );
 
 create index if not exists enlaces_cortos_obra_idx on public.enlaces_cortos (obra_id);
+create index if not exists enlaces_cortos_autor_idx on public.enlaces_cortos (autor_id);
+
+create unique index if not exists enlaces_cortos_obra_unico
+  on public.enlaces_cortos (obra_id)
+  where obra_id is not null;
+
+create unique index if not exists enlaces_cortos_autor_unico
+  on public.enlaces_cortos (autor_id)
+  where autor_id is not null;
 
 grant select, insert on public.enlaces_cortos to anon, authenticated;
 grant all on public.enlaces_cortos to service_role;
@@ -342,15 +353,33 @@ create policy "Cualquiera lee enlaces cortos"
   to anon, authenticated
   using (true);
 
-drop policy if exists "Se acortan obras visibles" on public.enlaces_cortos;
-create policy "Se acortan obras visibles"
+drop policy if exists "Se acortan destinos visibles" on public.enlaces_cortos;
+create policy "Se acortan destinos visibles"
   on public.enlaces_cortos for insert
   to anon, authenticated
   with check (
-    exists (
-      select 1 from public.escritos e
-      where e.id = obra_id
-        and (e.estado = 'publicado' or e.user_id = auth.uid())
+    (
+      obra_id is not null
+      and exists (
+        select 1 from public.escritos e
+        where e.id = obra_id
+          and (e.estado = 'publicado' or e.user_id = auth.uid())
+      )
+    )
+    or (
+      autor_id is not null
+      and (
+        autor_id = auth.uid()
+        or exists (
+          select 1 from public.perfiles p
+          where p.id = autor_id
+        )
+        or exists (
+          select 1 from public.escritos e
+          where e.user_id = autor_id
+            and e.estado = 'publicado'
+        )
+      )
     )
   );
 

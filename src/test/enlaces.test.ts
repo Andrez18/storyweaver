@@ -4,9 +4,11 @@ import { createRouter } from "@tanstack/react-router";
 
 import { routeTree } from "@/routeTree.gen";
 import {
+  acortarAutor,
   acortarObra,
   codigoDeUuid,
   generarCodigoCorto,
+  resolverDestinoCorto,
   resolverEnlaceCorto,
   urlCorta,
   uuidDeCodigo,
@@ -53,6 +55,14 @@ describe("códigos cortos", () => {
     expect(uuidDeCodigo(codigo)).toBe(id);
   });
 
+  it("abrevia también el UUID de un autor con su propio prefijo", () => {
+    const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const codigo = codigoDeUuid(id, "autor");
+    expect(codigo).toMatch(/^a[0-9a-zA-Z]{22}$/);
+    expect(uuidDeCodigo(codigo, "autor")).toBe(id);
+    expect(uuidDeCodigo(codigo)).toBeNull();
+  });
+
   it("rechaza códigos abreviados que no corresponden a un UUID", () => {
     expect(codigoDeUuid("no-es-un-uuid")).toBe("");
     expect(uuidDeCodigo("d123")).toBeNull();
@@ -87,6 +97,24 @@ describe("acortador en modo local", () => {
 
     expect(a).not.toBe(b);
     await expect(resolverEnlaceCorto(b)).resolves.toBe("obra-b");
+  });
+
+  it("acorta y resuelve perfiles de autor en modo local", async () => {
+    const codigo = await acortarAutor("autor-123");
+    const repetido = await acortarAutor("autor-123");
+    const obra = await acortarObra("obra-123");
+
+    expect(repetido).toBe(codigo);
+    expect(codigo).not.toBe(obra);
+    await expect(resolverDestinoCorto(codigo)).resolves.toEqual({
+      tipo: "autor",
+      id: "autor-123",
+    });
+    await expect(resolverDestinoCorto(obra)).resolves.toEqual({
+      tipo: "obra",
+      id: "obra-123",
+    });
+    await expect(resolverEnlaceCorto(codigo)).resolves.toBeNull();
   });
 
   it("devuelve null para un código que no existe", async () => {

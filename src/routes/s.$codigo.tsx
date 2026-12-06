@@ -1,24 +1,39 @@
 import { useEffect, useState } from "react";
 import { Link, createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 
-import { resolverEnlaceCorto } from "@/lib/enlaces";
+import { resolverDestinoCorto, type DestinoCorto } from "@/lib/enlaces";
 
 export const Route = createFileRoute("/s/$codigo")({
   head: () => ({
     meta: [{ title: "Abriendo enlace — Escritos" }, { name: "robots", content: "noindex" }],
   }),
   beforeLoad: async ({ params }) => {
-    const obraId = await resolverEnlaceCorto(params.codigo);
-    if (obraId) {
+    const destino = await resolverDestinoCorto(params.codigo);
+    if (destino?.tipo === "obra") {
       throw redirect({
         to: "/obra/$id",
-        params: { id: obraId },
+        params: { id: destino.id },
+        replace: true,
+      });
+    }
+    if (destino?.tipo === "autor") {
+      throw redirect({
+        to: "/autor/$id",
+        params: { id: destino.id },
         replace: true,
       });
     }
   },
   component: AbrirEnlaceCorto,
 });
+
+function navegarADestino(navegar: ReturnType<typeof useNavigate>, destino: DestinoCorto): void {
+  if (destino.tipo === "obra") {
+    void navegar({ to: "/obra/$id", params: { id: destino.id }, replace: true });
+    return;
+  }
+  void navegar({ to: "/autor/$id", params: { id: destino.id }, replace: true });
+}
 
 function AbrirEnlaceCorto() {
   const { codigo } = Route.useParams();
@@ -27,11 +42,11 @@ function AbrirEnlaceCorto() {
 
   useEffect(() => {
     let vivo = true;
-    resolverEnlaceCorto(codigo)
-      .then((obraId) => {
+    resolverDestinoCorto(codigo)
+      .then((destino) => {
         if (!vivo) return;
-        if (obraId) {
-          void navegar({ to: "/obra/$id", params: { id: obraId }, replace: true });
+        if (destino) {
+          navegarADestino(navegar, destino);
           return;
         }
         setNoExiste(true);
@@ -50,7 +65,7 @@ function AbrirEnlaceCorto() {
         <div className="max-w-md text-center">
           <h1 className="font-serif text-2xl font-semibold">Enlace no encontrado</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Puede que el enlace haya caducado o que la obra ya no exista.
+            Puede que el enlace haya caducado o que la obra o el perfil ya no existan.
           </p>
           <Link
             to="/"

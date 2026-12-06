@@ -7,7 +7,19 @@ const ALMACEN_LOCAL = "escritos.enlaces-cortos.v1";
 const BASE62 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const LARGO_UUID_BASE62 = 22;
 
-type EnlaceLocal = { codigo: string; obra_id: string; creado: string };
+export type DestinoCorto = { tipo: "obra" | "autor"; id: string };
+
+const PREFIJO: Record<DestinoCorto["tipo"], string> = {
+  obra: "d",
+  autor: "a",
+};
+
+type EnlaceLocal = {
+  codigo: string;
+  obra_id?: string;
+  autor_id?: string;
+  creado: string;
+};
 
 /** Código aleatorio legible: sin caracteres que se confunden (0/o, 1/l/i). */
 export function generarCodigoCorto(largo = LARGO_CODIGO): string {
@@ -25,7 +37,7 @@ export function generarCodigoCorto(largo = LARGO_CODIGO): string {
  * un código aleatorio, pero permite compartir de inmediato incluso si la
  * migración de enlaces todavía no se ha ejecutado.
  */
-export function codigoDeUuid(uuid: string): string {
+export function codigoDeUuid(uuid: string, tipo: DestinoCorto["tipo"] = "obra"): string {
   const hex = uuid.replace(/-/g, "").toLowerCase();
   if (!/^[0-9a-f]{32}$/.test(hex)) return "";
   let numero = BigInt(`0x${hex}`);
@@ -34,11 +46,12 @@ export function codigoDeUuid(uuid: string): string {
     salida = BASE62[Number(numero % 62n)]! + salida;
     numero /= 62n;
   } while (numero > 0n);
-  return `d${salida.padStart(LARGO_UUID_BASE62, "0")}`;
+  return `${PREFIJO[tipo]}${salida.padStart(LARGO_UUID_BASE62, "0")}`;
 }
 
-export function uuidDeCodigo(codigo: string): string | null {
-  if (!codigo.startsWith("d") || codigo.length !== LARGO_UUID_BASE62 + 1) return null;
+export function uuidDeCodigo(codigo: string, tipo: DestinoCorto["tipo"] = "obra"): string | null {
+  const prefijo = PREFIJO[tipo];
+  if (!codigo.startsWith(prefijo) || codigo.length !== LARGO_UUID_BASE62 + 1) return null;
   let numero = 0n;
   for (const caracter of codigo.slice(1)) {
     const indice = BASE62.indexOf(caracter);
@@ -55,6 +68,16 @@ export function urlCorta(codigo: string, base: string): string {
   return `${base.replace(/\/+$/, "")}/s/${encodeURIComponent(codigo)}`;
 }
 
+function destinoDeFila(fila: unknown): DestinoCorto | null {
+  if (!fila || typeof fila !== "object") return null;
+  const datos = fila as Record<string, unknown>;
+  const obra = datos["obra_id"];
+  const autor = datos["autor_id"];
+  if (typeof obra === "string" && obra) return { tipo: "obra", id: obra };
+  if (typeof autor === "string" && autor) return { tipo: "autor", id: autor };
+  return null;
+}
+
 function leerLocal(): EnlaceLocal[] {
   if (typeof localStorage === "undefined") return [];
   try {
@@ -65,11 +88,14 @@ function leerLocal(): EnlaceLocal[] {
       const fila = item as Record<string, unknown>;
       const codigo = fila["codigo"];
       const obra_id = fila["obra_id"];
-      if (typeof codigo !== "string" || typeof obra_id !== "string") return [];
+      const autor_id = fila["autor_id"];
+      if (typeof codigo !== "string") return [];
+      if (typeof obra_id !== "string" && typeof autor_id !== "string") return [];
       return [
         {
           codigo,
-          obra_id,
+          ...(typeof obra_id === "string" ? { obra_id } : {}),
+          ...(typeof autor_id === "string" ? { autor_id } : {}),
           creado: typeof fila["creado"] === "string" ? fila["creado"] : "",
         },
       ];
@@ -92,13 +118,52 @@ function codigoLibre(usados: Set<string>): string {
   throw new Error("No se pudo crear un enlace corto. Inténtalo otra vez.");
 }
 
-function acortarLocal(obraId: string): string {
+function campoDe(tipo: DestinoCorto["tipo"]): "obra_id" | "autor_id" {
+  return tipo === "obra" ? "obra_id" : "autor_id";
+}
+
+function acortarLocal(tipo: DestinoCorto["tipo"], id: string): string {
+  const campo = campoDe(tipo);
   const lista = leerLocal();
-  const existente = lista.find((e) => e.obra_id === obraId);
+  const existente = lista.find((e) => e[campo] === id);
   if (existente) return existente.codigo;
   const codigo = codigoLibre(new Set(lista.map((e) => e.codigo)));
-  guardarLocal([{ codigo, obra_id: obraId, creado: new Date().toISOString() }, ...lista]);
+  guardarLocal([{ codigo, [campo]: id, creado: new Date().toISOString() }, ...lista]);
   return codigo;
+}
+
+async function acortarEnNube(tipo: DestinoCorto["tipo"], id: string): Promise<string> {
+  const c = sb();
+  if (!c) throw new Error("Sin conexión a la nube");
+  const campo = campoDe(tipo);
+
+  const { data, error } = await c
+    .from("enlaces_cortos")
+    .select("codigo")
+    .eq(campo, id)
+    .maybeSingle();
+  if (error) throw error;
+  const existente = data as { codigo?: string } | null;
+  if (existente?.codigo) return existente.codigo;
+
+  for (let intento = 0; intento < 5; intento++) {
+    const codigo = generarCodigoCorto();
+    const { error: errorCrear } = await c.from("enlaces_cortos").insert({ codigo, [campo]: id });
+    if (!errorCrear) return codigo;
+
+    const codigoError = (errorCrear as { code?: string }).code;
+    if (codigoError !== "23505") throw errorCrear;
+
+    // Otra persona pudo crear el enlace de este mismo destino al mismo tiempo.
+    const { data: otra } = await c
+      .from("enlaces_cortos")
+      .select("codigo")
+      .eq(campo, id)
+      .maybeSingle();
+    const fila = otra as { codigo?: string } | null;
+    if (fila?.codigo) return fila.codigo;
+  }
+  throw new Error("No se pudo crear un enlace corto. Inténtalo otra vez.");
 }
 
 /**
@@ -110,61 +175,64 @@ export async function acortarObra(obraId: string): Promise<string> {
   if (!id) throw new Error("Falta la obra para acortar");
 
   const c = sb();
-  if (!c) return acortarLocal(id);
+  if (!c) return acortarLocal("obra", id);
 
   try {
-    const { data, error } = await c
-      .from("enlaces_cortos")
-      .select("codigo")
-      .eq("obra_id", id)
-      .maybeSingle();
-    if (error) throw error;
-    const existente = data as { codigo?: string } | null;
-    if (existente?.codigo) return existente.codigo;
-
-    for (let intento = 0; intento < 5; intento++) {
-      const codigo = generarCodigoCorto();
-      const { error: errorCrear } = await c.from("enlaces_cortos").insert({ codigo, obra_id: id });
-      if (!errorCrear) return codigo;
-
-      const codigoError = (errorCrear as { code?: string }).code;
-      if (codigoError !== "23505") throw errorCrear;
-
-      // Otra persona pudo crear el enlace de esta misma obra al mismo tiempo.
-      const { data: otra } = await c
-        .from("enlaces_cortos")
-        .select("codigo")
-        .eq("obra_id", id)
-        .maybeSingle();
-      const fila = otra as { codigo?: string } | null;
-      if (fila?.codigo) return fila.codigo;
-    }
-    throw new Error("No se pudo crear un enlace corto. Inténtalo otra vez.");
+    return await acortarEnNube("obra", id);
   } catch (error) {
-    const abreviado = codigoDeUuid(id);
+    const abreviado = codigoDeUuid(id, "obra");
     if (abreviado) return abreviado;
     throw error;
   }
 }
 
-/** Encuentra la obra de un enlace corto. En local se apoya en localStorage. */
-export async function resolverEnlaceCorto(codigo: string): Promise<string | null> {
+/**
+ * Devuelve el código corto del perfil de un autor. Igual que con las obras,
+ * reutiliza el código existente para no crear enlaces duplicados.
+ */
+export async function acortarAutor(autorId: string): Promise<string> {
+  const id = autorId.trim();
+  if (!id) throw new Error("Falta el autor para acortar");
+
+  const c = sb();
+  if (!c) return acortarLocal("autor", id);
+
+  try {
+    return await acortarEnNube("autor", id);
+  } catch (error) {
+    const abreviado = codigoDeUuid(id, "autor");
+    if (abreviado) return abreviado;
+    throw error;
+  }
+}
+
+/** Encuentra el destino de un enlace corto: una obra o un perfil de autor. */
+export async function resolverDestinoCorto(codigo: string): Promise<DestinoCorto | null> {
   const limpio = codigo.trim();
   if (!limpio || limpio.length > 40) return null;
 
-  const directo = uuidDeCodigo(limpio);
-  if (directo) return directo;
+  const obra = uuidDeCodigo(limpio, "obra");
+  if (obra) return { tipo: "obra", id: obra };
+  const autor = uuidDeCodigo(limpio, "autor");
+  if (autor) return { tipo: "autor", id: autor };
 
   const c = sb();
-  if (!c) return leerLocal().find((e) => e.codigo === limpio)?.obra_id ?? null;
+  if (!c) {
+    return destinoDeFila(leerLocal().find((e) => e.codigo === limpio));
+  }
 
   if (!/^[a-z0-9]{4,16}$/i.test(limpio)) return null;
   const { data, error } = await c
     .from("enlaces_cortos")
-    .select("obra_id")
+    .select("*")
     .eq("codigo", limpio)
     .maybeSingle();
   if (error) return null;
-  const fila = data as { obra_id?: string } | null;
-  return fila?.obra_id ?? null;
+  return destinoDeFila(data);
+}
+
+/** Encuentra la obra de un enlace corto. En local se apoya en localStorage. */
+export async function resolverEnlaceCorto(codigo: string): Promise<string | null> {
+  const destino = await resolverDestinoCorto(codigo);
+  return destino?.tipo === "obra" ? destino.id : null;
 }

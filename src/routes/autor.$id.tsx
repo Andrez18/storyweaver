@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { Share2 } from "lucide-react";
 
 import { BotonSeguir } from "@/components/acciones-sociales";
+import { CompartirAutorModal } from "@/components/compartir-autor";
 import { TarjetaObra } from "@/components/tarjeta-obra";
 import {
   estadoAutor,
@@ -49,6 +51,7 @@ function Autor() {
   const [socialAutor, setSocialAutor] = useState<EstadoAutor | null>(null);
   const [soyYo, setSoyYo] = useState(false);
   const [socialObras, setSocialObras] = useState<Record<string, EstadoSocial>>({});
+  const [compartir, setCompartir] = useState(false);
 
   // En local no hay SSR de localStorage: se vuelve a pedir desde el navegador
   // para que la página del autor muestre sus obras publicadas.
@@ -115,13 +118,21 @@ function Autor() {
 
   return (
     <div className="min-h-screen pb-24">
-      <header className="mx-auto flex max-w-5xl items-center justify-between px-5 pt-6">
+      <header className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-5 pt-6">
         <Link
           to="/"
           className="glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm"
         >
           ← Escritos
         </Link>
+        <button
+          type="button"
+          onClick={() => setCompartir(true)}
+          className="glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm"
+        >
+          <Share2 className="h-4 w-4" aria-hidden />
+          Compartir perfil
+        </button>
       </header>
 
       <section className="mx-auto max-w-3xl px-5 pt-16 pb-10 text-center">
@@ -183,6 +194,10 @@ function Autor() {
           />
         ))}
       </main>
+
+      {compartir && (
+        <CompartirAutorModal autorId={id} nombre={nombre} onCerrar={() => setCompartir(false)} />
+      )}
     </div>
   );
 }

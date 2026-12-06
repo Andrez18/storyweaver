@@ -33,6 +33,7 @@ Si ya tienes la base de datos de una fase anterior, ejecuta las migraciones en o
 3. `src/supabase/migracion-03-poema.sql` — tipo de sistema «Poema» en verso.
 4. `src/supabase/migracion-04-social.sql` — me gustas, favoritos y escritores seguidos.
 5. `src/supabase/migracion-05-enlaces.sql` — enlaces cortos para compartir obras.
+6. `src/supabase/migracion-06-enlaces-autores.sql` — enlaces cortos para compartir perfiles de autor.
 
 Las migraciones son aditivas y se pueden ejecutar más de una vez.
 
